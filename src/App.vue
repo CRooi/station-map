@@ -1,23 +1,10 @@
 <template>
-    <div class="relative w-[65%] float-left" v-if="isSettingsLoaded && settings.map.enabled">
-        <div class="w-full min-h-screen max-h-screen" id="map">
-        </div>
-
-        <div class="shadow-lg bg-[#242424] border border-[#485053] rounded-lg absolute bottom-2 left-2 w-[20%] h-[25%]">
-            <div class="w-full h-full" id="map2"></div>
-            <div class="absolute bottom-0 right-1 text-sm select-none cursor-default">南海诸岛</div>
-        </div>
-
-        <BottomRightContainer class="absolute bottom-1 right-0 select-none cursor-default" />
-    </div>
+    <MapView v-if="isSettingsLoaded && settings.map.enabled" />
 
     <div v-if="isSettingsLoaded"
         :class="`select-none cursor-default float-left max-h-screen ${settings.map.enabled ? 'w-[35%]' : 'w-full'} p-1 overflow-hidden overflow-y-auto`">
-        <Wave v-if="JSON.stringify(DATA.wolfx.list) !== '{}'" />
+        <Wave v-for="(station, id) in DATA.stations" :key="id" :id="id" :station="station" />
     </div>
-
-    <MapView v-if="isSettingsLoaded && settings.map.enabled" />
-    <DataWorker v-if="isSettingsLoaded" />
 
     <div class="p-2 absolute w-full min-h-screen max-h-screen bg-[#242424]" style="z-index: 999;" v-if="isShowSettings">
         <div class="p-4">
@@ -63,27 +50,26 @@ import { isTauri } from '@tauri-apps/api/core'
 import { LogicalPosition, LogicalSize } from '@tauri-apps/api/dpi'
 import { Menu } from '@tauri-apps/api/menu'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import 'maplibre-gl/dist/maplibre-gl.css'
 
 import { DATA, settings } from './utils/store'
 
 import MapView from './components/view/MapView.vue'
 import Wave from './components/view/Wave.vue'
-import BottomRightContainer from './components/view/BottomRightContainer.vue'
-
-import DataWorker from './components/worker/DataWorker.vue'
+import { useSeisJs } from './utils/seisjsConnection'
 
 const isShowSettings = ref(false)
 const isSettingsLoaded = ref(false)
 
 const appWindow = isTauri() ? getCurrentWindow() : undefined
 
-const settingsInput = reactive({
+const settingsInput = reactive<typeof settings>({
     map: {
         enabled: true,
-        type: 'shindo' as typeof settings.map.type
+        type: 'shindo'
     }
 })
+
+useSeisJs()
 
 const saveSettings = async () => {
     await changeWindowSize(settingsInput.map.enabled)
@@ -104,22 +90,19 @@ const cancelSettings = () => {
 }
 
 const initSettings = () => {
-    if (!localStorage.getItem('settings')) {
-        localStorage.setItem('settings', JSON.stringify(settings))
-        isSettingsLoaded.value = true
-        return
-    }
-
-    if (JSON.parse(localStorage.getItem('settings')!).map.enabled !== undefined) {
-        settings.map.enabled = JSON.parse(localStorage.getItem('settings')!).map.enabled
-    } else {
-        settings.map.enabled = true
-    }
-
-    if (JSON.parse(localStorage.getItem('settings')!).map.type) {
-        settings.map.type = JSON.parse(localStorage.getItem('settings')!).map.type
-    } else {
-        settings.map.type = 'shindo'
+    try {
+        const stored = localStorage.getItem('settings')
+        if (stored === null) localStorage.setItem('settings', JSON.stringify(settings))
+        const saved: unknown = JSON.parse(stored ?? 'null')
+        if (saved && typeof saved === 'object' && 'map' in saved) {
+            const { map } = saved
+            if (map && typeof map === 'object') {
+                if ('enabled' in map && typeof map.enabled === 'boolean') settings.map.enabled = map.enabled
+                if ('type' in map && (map.type === 'shindo' || map.type === 'pga')) settings.map.type = map.type
+            }
+        }
+    } catch {
+        // A damaged preferences entry must not prevent the app from opening.
     }
 
     isSettingsLoaded.value = true

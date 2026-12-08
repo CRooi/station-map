@@ -1,35 +1,75 @@
 import { reactive } from 'vue'
-import type { ECharts } from 'echarts'
+import type { StationReport } from './seisjs'
 
-interface Station {
-    enable: boolean
-    longitude: number
-    latitude: number
-    location: string
+const minimumStationLifetime = 180_000
+const maximumStationLifetime = 900_000
+export const waveformLength = 60
+
+export interface Station {
+    region: string
+    position: StationReport['position']
+    observation: NonNullable<StationReport['observation']>
+    waveform: (number | null)[]
+    lastSeen: number
+    reportInterval: number
 }
 
-interface ChartList {
-    [key: string]: {
-        isFirst: boolean
-        chart: ECharts
-        value: (number | null)[]
-        rawValue: (number | null)[]
-    }
-}
-
-export const DATA = reactive({
-    rinet: {} as any,
-    wolfx: {
-        list: {} as Record<string, Station>,
-        data: {} as any,
-        chartList: {} as ChartList
-    },
-    time: '0000/00/00 00:00:00'
+export const DATA = reactive<{ stations: Record<string, Station>; time: string }>({
+    stations: {},
+    time: '0000/00/00 00:00:00',
 })
 
-export const settings = reactive({
+export const settings = reactive<{ map: { enabled: boolean; type: 'shindo' | 'pga' } }>({
     map: {
         enabled: true,
-        type: 'shindo' as 'shindo' | 'pga'
-    }
+        type: 'shindo',
+    },
 })
+
+function isExpired(station: Station, now: number) {
+    const lifetime = Math.min(maximumStationLifetime, Math.max(minimumStationLifetime, 3 * station.reportInterval))
+    return now - station.lastSeen >= lifetime
+}
+
+export function expireStations(now: number) {
+    for (const [id, station] of Object.entries(DATA.stations)) {
+        if (isExpired(station, now)) delete DATA.stations[id]
+    }
+}
+
+export function receiveStation(report: StationReport, now: number, connectedAt: number) {
+    const { id, region, position, updateAt, observation } = report
+
+    const station = DATA.stations[id]
+    if (!observation) {
+        if (station && !position) station.position = undefined
+        return
+    }
+
+    // Fixed-width UTC+8 timestamps sort chronologically as strings.
+    if (updateAt !== undefined && updateAt > DATA.time) DATA.time = updateAt
+
+    if (!station || isExpired(station, now)) {
+        DATA.stations[id] = {
+            region: region ?? id,
+            position,
+            observation,
+            waveform: Array<number | null>(waveformLength).fill(null),
+            lastSeen: now,
+            reportInterval: 0,
+        }
+        return
+    }
+
+    // Learn a slower cadence promptly while tolerating short bursts. Reconnect gaps are not cadence samples.
+    if (station.lastSeen >= connectedAt) {
+        const gap = now - station.lastSeen
+        station.reportInterval = Math.max(gap, (3 * station.reportInterval + gap) / 4)
+    }
+    station.lastSeen = now
+    station.region = region ?? station.region
+    station.position = position
+    const delta = observation.pga - station.observation.pga
+    station.observation = observation
+    station.waveform = [...station.waveform.slice(1), delta]
+}

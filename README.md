@@ -1,6 +1,6 @@
 # Station Map
 
-Visualizer for Wolfx SeisJS.
+Visualizer for [Wolfx SeisJS](https://wolfx.jp/zh/docs/seisjs-api). Stations are discovered from the live WebSocket stream. Station expiry uses the last valid receipt and the observed reporting interval, with a 3-minute minimum and a 15-minute maximum.
 
 ![image](https://github.com/CRooi/station-map/blob/master/screenshots/main.png?raw=true)
 
@@ -16,6 +16,12 @@ pnpm install --frozen-lockfile --strict-peer-dependencies
 
 ```sh
 pnpm tauri dev -- --locked
+```
+
+### Check
+
+```sh
+pnpm check
 ```
 
 ### Build
