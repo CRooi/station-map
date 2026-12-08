@@ -12,7 +12,7 @@
     </div>
 
     <div v-if="isSettingsLoaded"
-        :class="`select-none cursor-default float-left max-h-screen ${settings.map.enabled ? 'w-[35%]' : 'w-[100%]'} w-[100%] p-1 overflow-hidden overflow-y-auto`">
+        :class="`select-none cursor-default float-left max-h-screen ${settings.map.enabled ? 'w-[35%]' : 'w-full'} p-1 overflow-hidden overflow-y-auto`">
         <Wave v-if="JSON.stringify(DATA.wolfx.list) !== '{}'" />
     </div>
 
@@ -59,12 +59,13 @@
 </template>
 
 <script setup lang="ts">
-import { appWindow, LogicalSize } from '@tauri-apps/api/window'
-import { showMenu } from 'tauri-plugin-context-menu'
-import maplibregl from 'maplibre-gl'
+import { isTauri } from '@tauri-apps/api/core'
+import { LogicalPosition, LogicalSize } from '@tauri-apps/api/dpi'
+import { Menu } from '@tauri-apps/api/menu'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import 'maplibre-gl/dist/maplibre-gl.css'
 
-import { map, map2, DATA, settings } from './utils/store'
+import { DATA, settings } from './utils/store'
 
 import MapView from './components/view/MapView.vue'
 import Wave from './components/view/Wave.vue'
@@ -75,18 +76,20 @@ import DataWorker from './components/worker/DataWorker.vue'
 const isShowSettings = ref(false)
 const isSettingsLoaded = ref(false)
 
+const appWindow = isTauri() ? getCurrentWindow() : undefined
+
 const settingsInput = reactive({
     map: {
         enabled: true,
-        type: 'shindo'
+        type: 'shindo' as typeof settings.map.type
     }
 })
 
 const saveSettings = async () => {
-    await changeWindowSize()
+    await changeWindowSize(settingsInput.map.enabled)
 
     settings.map.enabled = settingsInput.map.enabled
-    settings.map.type = settingsInput.map.type as 'shindo' | 'pga'
+    settings.map.type = settingsInput.map.type
 
     localStorage.setItem('settings', JSON.stringify(settings))
 
@@ -122,108 +125,60 @@ const initSettings = () => {
     isSettingsLoaded.value = true
 }
 
-onMounted(() => {
-    // document.addEventListener('contextmenu', event => event.preventDefault())
+const changeWindowSize = async (showMap: boolean) => {
+    if (!appWindow) return
 
+    const size = new LogicalSize(showMap ? 900 : 315, 540)
+    await appWindow.setMinSize(size)
+    await appWindow.setSize(size)
+}
+
+const reloadItem = {
+    text: '重载',
+    accelerator: 'CmdOrCtrl+R',
+    action: async () => {
+        await Promise.allSettled([mainMenu?.close(), settingsMenu?.close()])
+        location.reload()
+    },
+}
+
+let mainMenu: Menu | undefined
+let settingsMenu: Menu | undefined
+
+const showContextMenu = (event: MouseEvent) => {
+    const menu = isShowSettings.value ? settingsMenu : mainMenu
+    if (!menu) return
+
+    event.preventDefault()
+    void menu.popup(new LogicalPosition(event.clientX, event.clientY), appWindow)
+        .catch(error => console.error('Unable to show the context menu', error))
+}
+
+onMounted(async () => {
     initSettings()
-
     settingsInput.map.enabled = settings.map.enabled
     settingsInput.map.type = settings.map.type
 
-    document.addEventListener('contextmenu', async e => {
-        e.preventDefault()
+    if (!appWindow) return
 
-        showMenu({
-            pos: {
-                x: e.clientX,
-                y: e.clientY
-            },
-            items: isShowSettings.value ? [
-                {
-                    label: '重载',
-                    shortcut: 'cmd_or_ctrl+r',
-                    event: () => {
-                        location.reload()
-                    }
-                }
-            ] : [
-                {
-                    label: '设置',
-                    event: () => {
-                        isShowSettings.value = true
-                    }
-                },
-                {
-                    is_separator: true
-                },
-                {
-                    label: '重载',
-                    shortcut: 'cmd_or_ctrl+r',
-                    event: () => {
-                        location.reload()
-                    }
-                }
-            ]
-        })
-    })
-
-    if (settings.map.enabled) {
-        appWindow.setSize(new LogicalSize(900, 540))
-        appWindow.setMinSize(new LogicalSize(900, 540))
-    } else {
-        appWindow.setSize(new LogicalSize(315, 540))
-        appWindow.setMinSize(new LogicalSize(315, 540))
+    if (!settings.map.enabled) {
+        await changeWindowSize(false)
     }
+
+    mainMenu = await Menu.new({
+        items: [
+            { text: '设置', action: () => { isShowSettings.value = true } },
+            { item: 'Separator' },
+            reloadItem,
+        ],
+    })
+    settingsMenu = await Menu.new({ items: [reloadItem] })
+    document.addEventListener('contextmenu', showContextMenu)
 })
 
-const changeWindowSize = async () => {
-    if (settingsInput.map.enabled) {
-        appWindow.setSize(new LogicalSize(900, 540))
-        appWindow.setMinSize(new LogicalSize(900, 540))
-
-        await new Promise(resolve => setTimeout(resolve, 100))
-
-        let i = 0
-
-        const interval = setInterval(() => {
-            for (const name in DATA.wolfx.chartList) {
-                DATA.wolfx.chartList[name].chart.resize()
-            }
-
-            map.value.fitBounds(
-                [
-                    new maplibregl.LngLat(72.4951, 15.58),
-                    new maplibregl.LngLat(136.0765, 55.33)
-                ],
-                { animate: false }
-            )
-            map2.value.fitBounds(
-                [
-                    new maplibregl.LngLat(107.15, 2.68),
-                    new maplibregl.LngLat(122.56, 23.74)
-                ],
-                { animate: false }
-            )
-
-            i += 10
-
-            if (i === 1000) clearInterval(interval)
-        }, 10)
-    } else {
-        appWindow.setSize(new LogicalSize(315, 540))
-        appWindow.setMinSize(new LogicalSize(315, 540))
-
-        for (const name in DATA.wolfx.chartList) {
-            DATA.wolfx.chartList[name].chart.resize()
-        }
-    }
-}
-
-// watch(() => settings.map.enabled, () => {
-//     changeWindowSize()
-// })
+onBeforeUnmount(() => {
+    document.removeEventListener('contextmenu', showContextMenu)
+    void mainMenu?.close()
+    void settingsMenu?.close()
+})
 </script>
-
-<style>
-@import url(./css/global.css);
-</style>

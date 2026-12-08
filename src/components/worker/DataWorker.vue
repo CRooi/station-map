@@ -2,17 +2,35 @@
 
 <script setup lang="ts">
 import axios from 'axios'
+import type { EChartsOption } from 'echarts'
 
 import { DATA, settings } from '../../utils/store'
 import { calcShindoColor, calcPgaColor } from '../../utils/function'
 
 
-let wolfxServer: WebSocket
+const controller = new AbortController()
+let wolfxServer: WebSocket | undefined
+let reconnectTimer: ReturnType<typeof setTimeout> | undefined
 
 onMounted(async () => {
-    DATA.wolfx.list = (await axios.get(`https://api.wolfx.jp/seis_list.json?${Date.now()}`)).data
+    const response = await axios.get(`https://api.wolfx.jp/seis_list.json?${Date.now()}`, { signal: controller.signal })
+        .catch(error => {
+            if (!axios.isCancel(error)) console.error('Unable to load the Wolfx station list', error)
+        })
+    if (!response || controller.signal.aborted) return
 
-    setWolfxServer()
+    DATA.wolfx.list = response.data
+    await nextTick()
+    if (!controller.signal.aborted) setWolfxServer()
+})
+
+onBeforeUnmount(() => {
+    controller.abort()
+    clearTimeout(reconnectTimer)
+    if (wolfxServer) {
+        wolfxServer.onclose = null
+        wolfxServer.close()
+    }
 })
 
 const option = {
@@ -38,7 +56,7 @@ const option = {
     },
     series: [
         {
-            data: [] as number[],
+            data: [] as (number | null)[],
             type: 'line',
             lineStyle: {
                 color: '#fff',
@@ -52,10 +70,10 @@ const option = {
         left: '0px',
         right: '0px',
         bottom: '0px',
-        containLabel: false
+        outerBoundsMode: 'none'
     },
     animation: false
-}
+} satisfies EChartsOption
 
 const setWolfxServer = () => {
     wolfxServer = new WebSocket('wss://seisjs.wolfx.jp/all_seis')
@@ -72,35 +90,34 @@ const setWolfxServer = () => {
         DATA.wolfx.data[message.type] = message
 
         if (settings.map.enabled) {
-            if (settings.map.type === 'shindo') {
-                document.getElementById(`wolfx-${message.type}`)!.style.backgroundColor = calcShindoColor(message.Max_CalcShindo, message.Max_CalcShindo - Math.floor(message.Max_CalcShindo)) as string
-                document.getElementById(`wolfx-${message.type}-2`)!.style.backgroundColor = calcShindoColor(message.Max_CalcShindo, message.Max_CalcShindo - Math.floor(message.Max_CalcShindo)) as string
+            const { PGA, Max_CalcShindo } = message
+            const color = settings.map.type === 'shindo'
+                ? calcShindoColor(Max_CalcShindo, Max_CalcShindo - Math.floor(Max_CalcShindo))
+                : calcPgaColor(PGA)
+            const zIndex = settings.map.type === 'shindo' ? (Max_CalcShindo + 10) * 10 : PGA * 100
 
-                document.getElementById(`wolfx-${message.type}`)!.style.zIndex = ((message.Max_CalcShindo + 10) * 10).toFixed(0)
-                document.getElementById(`wolfx-${message.type}-2`)!.style.zIndex = ((message.Max_CalcShindo + 10) * 10).toFixed(0)
-            } else if (settings.map.type === 'pga') {
-                document.getElementById(`wolfx-${message.type}`)!.style.backgroundColor = calcPgaColor(message.PGA) as string
-                document.getElementById(`wolfx-${message.type}-2`)!.style.backgroundColor = calcPgaColor(message.PGA) as string
-
-                document.getElementById(`wolfx-${message.type}`)!.style.zIndex = (message.PGA * 100).toFixed(0)
-                document.getElementById(`wolfx-${message.type}-2`)!.style.zIndex = (message.PGA * 100).toFixed(0)
+            for (const id of [`wolfx-${message.type}`, `wolfx-${message.type}-2`]) {
+                const marker = document.getElementById(id)
+                if (!marker) continue
+                if (color) marker.style.backgroundColor = color
+                marker.style.zIndex = zIndex.toFixed(0)
             }
         }
 
-        DATA.wolfx.chartList[message.type].rawValue.push(message.PGA)
+        const chart = DATA.wolfx.chartList[message.type]
+        if (!chart) return
 
-        if (DATA.wolfx.chartList[message.type].rawValue.length > 60) {
-            DATA.wolfx.chartList[message.type].rawValue.shift()
-        }
+        const previousPga = chart.rawValue[chart.rawValue.length - 1]
+        chart.rawValue.push(message.PGA)
+        if (chart.rawValue.length > 60) chart.rawValue.shift()
 
-        if (DATA.wolfx.chartList[message.type].isFirst) {
-            DATA.wolfx.chartList[message.type].isFirst = false
+        if (chart.isFirst) {
+            chart.isFirst = false
             return
         }
 
-        DATA.wolfx.chartList[message.type].value.push(message.PGA - DATA.wolfx.chartList[message.type].rawValue[DATA.wolfx.chartList[message.type].rawValue.length - 2])
-
-        option.yAxis.max = Math.max(...DATA.wolfx.chartList[message.type].value.map(v => Math.abs(v))) * 1.1
+        chart.value.push(message.PGA - (previousPga ?? 0))
+        option.yAxis.max = Math.max(...chart.value.map(v => Math.abs(v ?? 0))) * 1.1
         option.yAxis.min = -option.yAxis.max
 
         if (option.yAxis.max < 1) {
@@ -108,18 +125,14 @@ const setWolfxServer = () => {
             option.yAxis.min = -1
         }
 
-        if (DATA.wolfx.chartList[message.type].value.length > 60) {
-            DATA.wolfx.chartList[message.type].value.shift()
-        }
+        if (chart.value.length > 60) chart.value.shift()
 
-        option.series[0].data = DATA.wolfx.chartList[message.type].value
-        DATA.wolfx.chartList[message.type].chart.setOption(option)
+        option.series[0].data = chart.value
+        chart.chart.setOption(option)
     }
 
     wolfxServer.onclose = () => {
-        setTimeout(() => {
-            setWolfxServer()
-        }, 1000)
+        reconnectTimer = setTimeout(setWolfxServer, 1000)
     }
 }
 </script>

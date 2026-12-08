@@ -1,22 +1,26 @@
-import { ref, reactive } from 'vue'
-import maplibre from 'maplibre-gl'
+import { reactive } from 'vue'
+import type { ECharts } from 'echarts'
+
+interface Station {
+    enable: boolean
+    longitude: number
+    latitude: number
+    location: string
+}
 
 interface ChartList {
     [key: string]: {
-        isFirst: boolean,
-        chart: echarts.ECharts
-        value: number[],
-        rawValue: number[]
+        isFirst: boolean
+        chart: ECharts
+        value: (number | null)[]
+        rawValue: (number | null)[]
     }
 }
-
-export const map = ref<maplibre.Map>() as Ref<maplibre.Map>
-export const map2 = ref<maplibre.Map>() as Ref<maplibre.Map>
 
 export const DATA = reactive({
     rinet: {} as any,
     wolfx: {
-        list: {} as any,
+        list: {} as Record<string, Station>,
         data: {} as any,
         chartList: {} as ChartList
     },
@@ -26,6 +30,6 @@ export const DATA = reactive({
 export const settings = reactive({
     map: {
         enabled: true,
-        type: 'intensity' as 'shindo' | 'pga'
+        type: 'shindo' as 'shindo' | 'pga'
     }
 })
