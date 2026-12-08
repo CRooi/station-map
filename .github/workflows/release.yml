@@ -4,9 +4,16 @@ on:
   push:
     tags:
       - "**"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or tag to build (defaults to the selected workflow ref)
+        type: string
+        required: false
 
 jobs:
   create-release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     permissions:
       contents: write
     runs-on: ubuntu-22.04
@@ -29,45 +36,75 @@ jobs:
           echo "id=${release_id}" >> "${GITHUB_OUTPUT}"
 
   build-tauri:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     permissions:
       contents: write
     needs: create-release
-    strategy:
+    strategy: &build-strategy
       fail-fast: false
       matrix:
         platform: [macos-latest, ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.platform }}
-    env:
+    env: &build-env
       RUSTUP_TOOLCHAIN: stable
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - &setup-node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
 
-      - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1
+      - &setup-pnpm
+        uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1
         with:
           cache: true
 
-      - name: Install Rust stable
+      - &install-rust
+        name: Install Rust stable
         run: rustup update stable --no-self-update
 
-      - name: Install Linux dependencies
+      - &install-linux-dependencies
+        name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf xdg-utils
 
-      - name: Install frontend dependencies
+      - &install-frontend-dependencies
+        name: Install frontend dependencies
         run: pnpm install --frozen-lockfile --strict-peer-dependencies
 
-      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
+      - uses: &tauri-action tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           releaseId: ${{ needs.create-release.outputs.release-id }}
           uploadUpdaterJson: false
-          args: -- --locked
+          args: &tauri-build-args -- --locked
+
+  build-artifacts:
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    strategy: *build-strategy
+    runs-on: ${{ matrix.platform }}
+    env: *build-env
+    steps:
+      - *checkout
+      - *setup-node
+      - *setup-pnpm
+      - *install-rust
+      - *install-linux-dependencies
+      - *install-frontend-dependencies
+
+      - uses: *tauri-action
+        with:
+          uploadWorkflowArtifacts: true
+          workflowArtifactNamePattern: station-map-[platform]-[arch]-[bundle]-attempt-${{ github.run_attempt }}
+          uploadUpdaterJson: false
+          args: *tauri-build-args
