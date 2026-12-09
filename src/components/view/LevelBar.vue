@@ -5,8 +5,8 @@
 
         <div v-if="settings.map.type === 'shindo'"
             class="mb-1 relative w-3 h-48 border border-[#485053] rounded-lg background mr-4">
-            <div v-for="(item, index) in new Array(10).fill(null)"
-                :style="{ top: `${12 / 10 * index}rem`, display: `${index ? 'block' : 'none'}` }"
+            <div v-for="index in 9" :key="index"
+                :style="{ top: `${12 / 10 * index}rem` }"
                 class="absolute w-full h-[1px] bg-[gray]"></div>
 
             <div :style="{ bottom: maxMaxCalcShindoBottom, backgroundColor: `${calcShindoColor(maxMaxCalcShindo, maxMaxCalcShindo - Math.floor(maxMaxCalcShindo))}` }"
@@ -15,17 +15,19 @@
                 class="absolute -ml-[0.3125rem] w-5 h-2 rounded-md border border-[#485053]"></div>
         </div>
 
-        <div v-if="settings.map.type === 'shindo'" style="line-height: 0;"
-            v-for="(item, index) in ['-3', '-2', '-1', '0&nbsp;', '1&nbsp;', '2&nbsp;', '3&nbsp;','4&nbsp;','5&nbsp;','6&nbsp;','7&nbsp;']"
-            :style="{ bottom: `${12 / 10 * index}rem` }" class="absolute text-xs right-0">
-            <div style="line-height: 1rem;">&nbsp;</div>
-            <div class="mb-7">{{ item }}</div>
-        </div>
+        <template v-if="settings.map.type === 'shindo'">
+            <div style="line-height: 0;"
+                v-for="(item, index) in ['-3', '-2', '-1', '0&nbsp;', '1&nbsp;', '2&nbsp;', '3&nbsp;','4&nbsp;','5&nbsp;','6&nbsp;','7&nbsp;']"
+                :key="item" :style="{ bottom: `${12 / 10 * index}rem` }" class="absolute text-xs right-0">
+                <div style="line-height: 1rem;">&nbsp;</div>
+                <div class="mb-7">{{ item }}</div>
+            </div>
+        </template>
 
         <div v-if="settings.map.type === 'pga'"
             class="mb-1 relative w-3 h-48 border border-[#485053] rounded-lg background mr-9">
-            <div v-for="(item, index) in new Array(15).fill(null)"
-                :style="{ top: `${12 / 15 * index}rem`, display: `${index ? 'block' : 'none'}` }"
+            <div v-for="index in 14" :key="index"
+                :style="{ top: `${12 / 15 * index}rem` }"
                 class="absolute w-full h-[1px] bg-[gray]"></div>
 
             <div :style="{ bottom: maxMaxPgaBottom, backgroundColor: `${calcPgaColor(maxMaxPga)}` }"
@@ -34,40 +36,20 @@
                 class="absolute -ml-[0.3125rem] w-5 h-2 rounded-md border border-[#485053]"></div>
         </div>
 
-        <div v-if="settings.map.type === 'pga'" style="line-height: 0;"
-            v-for="(item, index) in ['0.01&nbsp;', '0.02&nbsp;', '0.05&nbsp;', '0.1&nbsp;&nbsp;&nbsp;', '0.2&nbsp;&nbsp;&nbsp;', '0.5&nbsp;&nbsp;&nbsp;', '1&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;','2&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;','5&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;','10&nbsp;&nbsp;&nbsp;&nbsp;','20&nbsp;&nbsp;&nbsp;&nbsp;','50&nbsp;&nbsp;&nbsp;&nbsp;','100&nbsp;&nbsp;','200&nbsp;&nbsp;','500&nbsp;&nbsp;','1000']"
-            :style="{ bottom: `${12 / 15 * index}rem` }" class="absolute text-xs right-0">
-            <div style="line-height: 1rem;">&nbsp;</div>
-            <div class="mb-7">{{ item }}</div>
-        </div>
+        <template v-if="settings.map.type === 'pga'">
+            <div style="line-height: 0;"
+                v-for="(item, index) in ['0.01&nbsp;', '0.02&nbsp;', '0.05&nbsp;', '0.1&nbsp;&nbsp;&nbsp;', '0.2&nbsp;&nbsp;&nbsp;', '0.5&nbsp;&nbsp;&nbsp;', '1&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;','2&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;','5&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;','10&nbsp;&nbsp;&nbsp;&nbsp;','20&nbsp;&nbsp;&nbsp;&nbsp;','50&nbsp;&nbsp;&nbsp;&nbsp;','100&nbsp;&nbsp;','200&nbsp;&nbsp;','500&nbsp;&nbsp;','1000']"
+                :key="item" :style="{ bottom: `${12 / 15 * index}rem` }" class="absolute text-xs right-0">
+                <div style="line-height: 1rem;">&nbsp;</div>
+                <div class="mb-7">{{ item }}</div>
+            </div>
+        </template>
     </div>
 </template>
 
 <script setup lang="ts">
-import { DATA, settings } from '../../utils/store'
-import { calcIntensityColor, calcShindoColor, calcPgaColor } from '../../utils/function'
-
-const maxCalcIntensityBottom = computed(() => {
-    if (maxCalcIntensity.value === -Infinity) return '0rem'
-
-    if (maxCalcIntensity.value < -3) return '0rem'
-
-    const level = 12 / 16
-    const value = maxCalcIntensity.value + 3
-
-    return `${value * level - 0.25}rem`
-})
-
-const maxMaxCalcIntensityBottom = computed(() => {
-    if (maxMaxCalcIntensity.value === -Infinity) return '0rem'
-
-    if (maxMaxCalcIntensity.value < -3) return '0rem'
-
-    const level = 12 / 16
-    const value = maxMaxCalcIntensity.value + 3
-
-    return `${value * level - 0.25}rem`
-})
+import { DATA, settings, type Station } from '../../utils/store'
+import { calcShindoColor, calcPgaColor } from '../../utils/function'
 
 const maxCalcShindoBottom = computed(() => {
     if (maxCalcShindo.value === -Infinity) return '0rem'
@@ -143,29 +125,19 @@ const maxMaxPgaBottom = computed(() => {
     return `${value * level - 0.25}rem`
 })
 
-const maxCalcIntensity = computed(() => {
-    return Math.max(...Object.values(DATA.wolfx.data).map((v: any) => v.CalcIntensity))
-})
+function maxObservation(field: keyof Station['observation']) {
+    let max = -Infinity
+    for (const station of Object.values(DATA.stations)) {
+        const value = station.observation[field]
+        if (value !== undefined) max = Math.max(max, value)
+    }
+    return max
+}
 
-const maxMaxCalcIntensity = computed(() => {
-    return Math.max(...Object.values(DATA.wolfx.data).map((v: any) => v.Max_CalcIntensity))
-})
-
-const maxCalcShindo = computed(() => {
-    return Math.max(...Object.values(DATA.wolfx.data).map((v: any) => v.CalcShindo))
-})
-
-const maxMaxCalcShindo = computed(() => {
-    return Math.max(...Object.values(DATA.wolfx.data).map((v: any) => v.Max_CalcShindo))
-})
-
-const maxPga = computed(() => {
-    return Math.max(...Object.values(DATA.wolfx.data).map((v: any) => v.PGA))
-})
-
-const maxMaxPga = computed(() => {
-    return Math.max(...Object.values(DATA.wolfx.data).map((v: any) => v.Max_PGA))
-})
+const maxCalcShindo = computed(() => maxObservation('shindo'))
+const maxMaxCalcShindo = computed(() => maxObservation('maxShindo'))
+const maxPga = computed(() => maxObservation('pga'))
+const maxMaxPga = computed(() => maxObservation('maxPga'))
 </script>
 
 <style scoped>
