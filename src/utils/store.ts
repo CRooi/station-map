@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import type { StationReport } from './seisjs'
 
+const displayOffsetMs = 8 * 60 * 60 * 1000
 const minimumStationLifetime = 180_000
 const maximumStationLifetime = 900_000
 export const waveformLength = 60
@@ -46,8 +47,10 @@ export function receiveStation(report: StationReport, now: number, connectedAt: 
         return
     }
 
-    // Fixed-width UTC+8 timestamps sort chronologically as strings.
-    if (updateAt !== undefined && updateAt > DATA.time) DATA.time = updateAt
+    if (updateAt !== undefined) {
+        const time = new Date(updateAt + displayOffsetMs).toISOString().slice(0, 19).replace('T', ' ')
+        if (time > DATA.time) DATA.time = time
+    }
 
     if (!station || isExpired(station, now)) {
         DATA.stations[id] = {
