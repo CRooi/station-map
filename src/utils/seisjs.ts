@@ -1,6 +1,6 @@
 const stationIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
 const observationTimePattern = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/
-const utc8OffsetMs = 8 * 60 * 60 * 1000
+const jstOffsetMs = 9 * 60 * 60 * 1000
 const maxFutureSkewMs = 5 * 60 * 1000
 
 interface Observation {
@@ -15,7 +15,8 @@ export interface StationReport {
     id: string
     region: string | undefined
     position: [longitude: number, latitude: number] | undefined
-    updateAt: string | undefined
+    updateAt: number | undefined
+    createAt: number | undefined
     observation: Observation | undefined
 }
 
@@ -29,16 +30,16 @@ const acceleration = (value: unknown) => {
     return number !== undefined && number >= 0 ? number : undefined
 }
 
-function readObservationTime(value: unknown): string | undefined {
+function readSeisJsTime(value: unknown): number | undefined {
     if (typeof value !== 'string' || !observationTimePattern.test(value)) return
 
     const isoTime = value.replace(' ', 'T')
-    const timestamp = Date.parse(`${isoTime}+08:00`)
-    // The server uses the Unix epoch for missing times. A far-future value would pin the display clock.
-    if (!Number.isFinite(timestamp) || timestamp <= 0 || timestamp > Date.now() + maxFutureSkewMs) return
+    // Validate the wall clock before applying JST, including dates Date.parse normalizes.
+    const wallTime = Date.parse(`${isoTime}Z`)
+    if (!Number.isFinite(wallTime) || new Date(wallTime).toISOString().slice(0, 19) !== isoTime) return
 
-    // Round-trip in UTC+8 to reject calendar values that Date.parse normalizes.
-    if (new Date(timestamp + utc8OffsetMs).toISOString().slice(0, 19) === isoTime) return value
+    const timestamp = wallTime - jstOffsetMs
+    if (timestamp > 0 && timestamp <= Date.now() + maxFutureSkewMs) return timestamp
 }
 
 export function readMessage(data: unknown): Message | undefined {
@@ -79,7 +80,8 @@ export function readMessage(data: unknown): Message | undefined {
         id: type.toLowerCase(),
         region: typeof message.region === 'string' && message.region.trim() ? message.region : undefined,
         position,
-        updateAt: readObservationTime(message.update_at),
+        updateAt: readSeisJsTime(message.update_at),
+        createAt: readSeisJsTime(message.create_at),
         observation: pga === undefined ? undefined : {
             pga,
             maxPga: acceleration(message.Max_PGA),

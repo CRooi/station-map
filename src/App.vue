@@ -37,6 +37,7 @@
                 </div>
             </div>
 
+            <div class="absolute bottom-4 left-4 text-sm text-gray-400">v{{ version }}</div>
             <div class="absolute bottom-4 right-4 flex space-x-2">
                 <t-button theme="primary" @click="saveSettings()">保存并退出</t-button>
                 <t-button theme="default" variant="outline" @click="cancelSettings()">取消</t-button>
@@ -46,6 +47,7 @@
 </template>
 
 <script setup lang="ts">
+import { version } from '../package.json'
 import { isTauri } from '@tauri-apps/api/core'
 import { LogicalPosition, LogicalSize } from '@tauri-apps/api/dpi'
 import { Menu } from '@tauri-apps/api/menu'
